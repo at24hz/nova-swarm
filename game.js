@@ -343,6 +343,7 @@ const Snd = {
   ac: null, master: null, sfx: null, musicBus: null, noiseBuf: null,
   muted: store.get('novaswarm.muted', false),
   musicOn: store.get('novaswarm.music', true),
+  style: store.get('novaswarm.sndstyle', 'retro'),
   mus: { playing: false, track: null, step: 0, next: 0 },
   unlock() {
     if (!this.ac) {
@@ -383,6 +384,7 @@ const Snd = {
         this.noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
         const d = this.noiseBuf.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        this.initRetro();
       } catch (e) { this.ac = null; }
     }
     if (this.silent && this.silent.paused) this.silent.play().catch(() => {});
@@ -413,6 +415,10 @@ const Snd = {
     this.muted = !this.muted;
     store.set('novaswarm.muted', this.muted);
     if (this.master) this.master.gain.value = this.muted ? 0 : 0.6;
+  },
+  toggleStyle() {
+    this.style = this.style === 'retro' ? 'modern' : 'retro';
+    store.set('novaswarm.sndstyle', this.style);
   },
   toggleMusic() {
     this.musicOn = !this.musicOn;
@@ -599,7 +605,7 @@ const Snd = {
     if (!this.ac) return;
     const m = this.mus, bus = this.musicBus.gain;
     const t = this.ac.currentTime;
-    want = want && this.musicOn && this.ac.state === 'running';
+    want = want && this.musicOn && this.style === 'modern' && this.ac.state === 'running';
     const track = TRACKS[name];
     if (want && (!m.playing || m.track !== track)) {
       m.playing = true; m.track = track; m.step = 0; m.next = t + 0.08;
@@ -654,6 +660,152 @@ const Snd = {
     }
   },
 };
+
+/* Retro sound style: imitates the *kind* of hardware 80s arcade boards used
+   (32-step 4-bit wavetables, 1-bit noise, pitch and volume updated 60 times a
+   second). All melodies here are original. */
+const RETRO_TABLES = {
+  pulse: Array.from({ length: 32 }, (_, i) => (i < 8 ? 15 : 0)),
+  square: Array.from({ length: 32 }, (_, i) => (i < 16 ? 15 : 0)),
+  tri: Array.from({ length: 32 }, (_, i) => (i < 16 ? i : 31 - i)),
+  saw: Array.from({ length: 32 }, (_, i) => i >> 1),
+  bell: Array.from({ length: 32 }, (_, i) => {
+    const x = (i / 32) * Math.PI * 2;
+    return Math.round(7.5 + 7.5 * (0.65 * Math.sin(x) + 0.35 * Math.sin(3 * x)));
+  }),
+};
+
+Object.assign(Snd, {
+  initRetro() {
+    const ac = this.ac;
+    this.waves = {};
+    // Fourier series of the stair-stepped table, as a 4-bit DAC would output it.
+    for (const [name, tbl] of Object.entries(RETRO_TABLES)) {
+      const N = tbl.length, M = N * 16, H = 96;
+      const re = new Float32Array(H + 1), im = new Float32Array(H + 1);
+      for (let k = 1; k <= H; k++) {
+        let a = 0, b = 0;
+        for (let j = 0; j < M; j++) {
+          const v = (tbl[(j / 16) | 0] - 7.5) / 7.5, ph = (2 * Math.PI * k * j) / M;
+          a += v * Math.cos(ph); b += v * Math.sin(ph);
+        }
+        re[k] = (a * 2) / M; im[k] = (b * 2) / M;
+      }
+      this.waves[name] = ac.createPeriodicWave(re, im);
+    }
+    // 1-bit LFSR noise, clocked at ~12 kHz at playbackRate 1
+    const len = ac.sampleRate, hold = Math.max(1, Math.round(ac.sampleRate / 12000));
+    this.lfsrBuf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = this.lfsrBuf.getChannelData(0);
+    let r = 1, v = 1;
+    for (let i = 0; i < len; i++) {
+      if (i % hold === 0) { const bit = (r ^ (r >> 1)) & 1; r = (r >> 1) | (bit << 14); v = r & 1 ? 1 : -1; }
+      d[i] = v;
+    }
+  },
+  // One voice with pitch and 4-bit volume stepped at 60 Hz.
+  // sus: level the note decays to before it is cut (0 = full decay).
+  rAt(t, f, d, wave = 'pulse', vol = 0.08, to = 0, sus = 0, vib = 0) {
+    const ac = this.ac, o = ac.createOscillator(), g = ac.createGain();
+    o.setPeriodicWave(this.waves[wave]);
+    const n = Math.max(1, Math.round(d * 60));
+    for (let i = 0; i <= n; i++) {
+      const tt = t + i / 60, k = i / n;
+      let fr = to ? f * Math.pow(to / f, k) : f;
+      if (vib) fr *= 1 + vib * (i % 4 < 2 ? 1 : -1);
+      o.frequency.setValueAtTime(fr, tt);
+      const lv = Math.round(15 * (sus + (1 - sus) * (1 - k))) / 15;
+      g.gain.setValueAtTime(i === n ? 0 : vol * lv, tt);
+    }
+    o.connect(g).connect(this.sfx);
+    o.start(t);
+    o.stop(t + d + 0.02);
+  },
+  r(f, d, wave, vol, to, delay = 0, sus = 0, vib = 0) {
+    this.rAt(this.ac.currentTime + delay, f, d, wave, vol, to, sus, vib);
+  },
+  // 1-bit noise; lowering playbackRate gives the classic descending crunch.
+  rNoise(d, vol, r0, r1, delay = 0) {
+    const ac = this.ac, t = ac.currentTime + delay;
+    const src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = this.lfsrBuf; src.loop = true;
+    const n = Math.max(1, Math.round(d * 60));
+    for (let i = 0; i <= n; i++) {
+      const tt = t + i / 60, k = i / n;
+      src.playbackRate.setValueAtTime(r0 * Math.pow(r1 / r0, k), tt);
+      g.gain.setValueAtTime(i === n ? 0 : vol * Math.round(15 * (1 - k)) / 15, tt);
+    }
+    src.connect(g).connect(this.sfx);
+    src.start(t, Math.random());
+    src.stop(t + d + 0.02);
+  },
+  // Plays [midi, steps] lists; 0 = rest.
+  rSeq(notes, step, wave, vol, delay = 0, sus = 0.55, oct = 0) {
+    let t = delay;
+    for (const [n, len] of notes) {
+      if (n) this.r(midi(n + oct), len * step * 0.95, wave, vol, 0, t, sus);
+      t += len * step;
+    }
+    return t;
+  },
+});
+
+const RETRO = {
+  shoot() {
+    this.r(1500, 0.12, 'pulse', 0.06, 260);
+    this.rNoise(0.04, 0.05, 1, 0.6);
+  },
+  hit() {
+    this.r(990, 0.05, 'square', 0.07);
+    this.r(1480, 0.07, 'square', 0.06, 0, 0.05);
+  },
+  boom(type) {
+    const big = type === 'warden' || type === 'traitor';
+    const d = big ? 0.55 : 0.38;
+    this.rNoise(d, 0.32, 0.9, big ? 0.08 : 0.12);
+    this.r(big ? 150 : 200, d * 0.7, 'tri', 0.22, 40);
+  },
+  playerDie() {
+    this.rNoise(1.5, 0.35, 0.55, 0.04);
+    for (let i = 0; i < 8; i++) this.r(900 - i * 95, 0.11, 'saw', 0.06, 700 - i * 80, i * 0.1);
+  },
+  dive() { this.r(1250, 0.55, 'bell', 0.05, 260, 0, 0.4, 0.03); },
+  beam() {
+    // shimmering arpeggio for the capture beam
+    for (let i = 0; i < 44; i++) this.r(midi([67, 71, 74, 79][i % 4]), 0.07, 'bell', 0.045, 0, i * 0.075, 0.6, 0.02);
+  },
+  capture() { this.rSeq([[84, 1], [80, 1], [77, 1], [73, 1], [70, 1], [67, 3]], 0.12, 'square', 0.06); },
+  rescue() { this.rSeq([[72, 1], [76, 1], [79, 1], [84, 1], [79, 1], [84, 1], [88, 3]], 0.075, 'pulse', 0.07); },
+  extra() {
+    for (let k = 0; k < 2; k++) this.rSeq([[84, 1], [88, 1], [91, 1], [96, 1]], 0.05, 'pulse', 0.06, k * 0.22, 0.3);
+  },
+  stageStart() {
+    this.rSeq([[69, 1], [74, 1], [78, 1], [81, 2], [78, 1], [81, 1], [86, 5]], 0.085, 'pulse', 0.07);
+    this.rSeq([[50, 4], [45, 3], [50, 5]], 0.085, 'tri', 0.16, 0, 0.7);
+  },
+  jingle() {
+    const lead = [[74, 1], [78, 1], [81, 1], [86, 3], [0, 1], [85, 1], [83, 1], [81, 1], [83, 2], [79, 2],
+                  [81, 1], [78, 1], [76, 1], [78, 1], [74, 4]];
+    this.rSeq(lead, 0.1, 'pulse', 0.065);
+    this.rSeq(lead, 0.1, 'bell', 0.03, 0.02, 0.55, -12);
+    this.rSeq([[50, 6], [45, 4], [43, 4], [45, 4], [50, 4]], 0.1, 'tri', 0.16, 0, 0.7);
+  },
+  challenge() {
+    this.rSeq([[76, 1], [79, 1], [84, 1], [79, 1], [84, 1], [88, 1], [91, 4]], 0.09, 'pulse', 0.07);
+    this.rSeq([[48, 3], [55, 3], [48, 4]], 0.09, 'tri', 0.16, 0, 0.7);
+  },
+  gameOver() {
+    this.rSeq([[81, 2], [77, 2], [74, 2], [73, 2], [74, 6]], 0.16, 'bell', 0.07);
+    this.rSeq([[50, 4], [46, 4], [45, 2], [38, 4]], 0.16, 'tri', 0.16, 0, 0.7);
+  },
+};
+for (const k of Object.keys(RETRO)) {
+  const modern = Snd[k];
+  Snd[k] = function (...a) {
+    if (!this.ac) return;
+    return (this.style === 'retro' ? RETRO[k] : modern).apply(this, a);
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* Paths                                                               */
@@ -1671,20 +1823,23 @@ function drawOverlays() {
   if (game.paused) {
     ctx.fillStyle = 'rgba(2,4,12,0.6)';
     ctx.fillRect(0, 0, W, L.H);
-    const h = L.touch ? 346 : 276;
+    const modern = Snd.style === 'modern';
+    const h = 276 + (modern ? 48 : 0) + (L.touch ? 76 : 0);
     const y = L.H * 0.5 - h / 2 - 30;
     panel(40, y, W - 80, h);
     text('일시정지', W / 2, y + 36, { size: 24, color: '#ffffff', glow: 'rgba(80,200,255,0.8)', weight: 900, spacing: 4 });
     button(W / 2 - 90, y + 70, 180, 46, '계속하기', () => { game.paused = false; }, { primary: true });
-    button(W / 2 - 90, y + 128, 180, 40, Snd.muted ? '소리: 꺼짐' : '소리: 켜짐', () => Snd.toggle());
-    button(W / 2 - 90, y + 176, 180, 40, Snd.musicOn ? '배경음악: 켜짐' : '배경음악: 꺼짐', () => Snd.toggleMusic());
-    let qy = y + 228;
+    let ry = y + 128;
+    button(W / 2 - 90, ry, 180, 40, Snd.muted ? '소리: 꺼짐' : '소리: 켜짐', () => Snd.toggle()); ry += 48;
+    button(W / 2 - 90, ry, 180, 40, modern ? '사운드: 모던' : '사운드: 레트로', () => Snd.toggleStyle()); ry += 48;
+    if (modern) { button(W / 2 - 90, ry, 180, 40, Snd.musicOn ? '배경음악: 켜짐' : '배경음악: 꺼짐', () => Snd.toggleMusic()); ry += 48; }
+    let qy = ry + 4;
     if (L.touch) {
-      text('조작 감도', W / 2, y + 242, { size: 12, color: '#9fc4e8', spacing: 1, weight: 600 });
-      button(W / 2 - 100, y + 256, 44, 40, '−', () => setSens(game.sens - 0.2), { size: 22 });
-      text(game.sens.toFixed(1) + '×', W / 2, y + 277, { size: 20, color: '#ffffff', weight: 800 });
-      button(W / 2 + 56, y + 256, 44, 40, '+', () => setSens(game.sens + 0.2), { size: 22 });
-      qy = y + 304;
+      text('조작 감도', W / 2, ry + 14, { size: 12, color: '#9fc4e8', spacing: 1, weight: 600 });
+      button(W / 2 - 100, ry + 28, 44, 40, '−', () => setSens(game.sens - 0.2), { size: 22 });
+      text(game.sens.toFixed(1) + '×', W / 2, ry + 49, { size: 20, color: '#ffffff', weight: 800 });
+      button(W / 2 + 56, ry + 28, 44, 40, '+', () => setSens(game.sens + 0.2), { size: 22 });
+      qy = ry + 80;
     }
     button(W / 2 - 60, qy, 120, 34, '그만하기', () => { store.set('novaswarm.hi', game.hi); toTitle(); }, { size: 13 });
   }

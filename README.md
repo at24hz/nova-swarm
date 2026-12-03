@@ -28,9 +28,15 @@ glow effects at the screen's native resolution.
 
 ## Sound
 
-All audio is synthesized with Web Audio: layered sound effects, a stage-start
-fanfare, and step-sequenced background music (a separate track for bonus
-stages). Music and sound can be switched off separately in the pause menu.
+All audio is synthesized with Web Audio. Two sound styles, switchable in the
+pause menu:
+
+- **Retro** (default): imitates 80s arcade sound hardware: 32-step 4-bit
+  wavetables, 1-bit noise, pitch and volume stepped at 60 Hz. No background
+  music during play, short fanfares between stages. All melodies are original.
+- **Modern**: layered effects plus step-sequenced background music (a separate
+  track for bonus stages), which can be turned off on its own.
+
 On iPhone the game plays through the speaker even with the silent switch on.
 
 ## Gameplay

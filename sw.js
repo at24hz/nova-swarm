@@ -1,4 +1,4 @@
-const VERSION = 'nova-swarm-v7';
+const VERSION = 'nova-swarm-v8';
 const ASSETS = [
   './',
   './index.html',
