@@ -1,7 +1,8 @@
 {
   "name": "Nova Swarm",
   "short_name": "Nova Swarm",
-  "description": "Arcade-style space shooter. Works offline.",
+  "description": "아케이드 스타일 우주 슈팅 게임. 오프라인에서도 플레이할 수 있어요.",
+  "lang": "ko",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

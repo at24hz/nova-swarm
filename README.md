@@ -18,6 +18,9 @@ On touch screens the ship sits above a control pad, so your finger never covers
 the playfield. The pad works like a touchpad: drag distance × sensitivity moves
 the ship. Sensitivity (1.0×–3.0×) is in the pause menu.
 
+All in-game text (menus, messages, results) is in Korean. When the browser
+offers installation, the title screen shows an "앱으로 설치" (install) button.
+
 The game fills the screen: the playfield is 360 units wide and its height
 follows the device's aspect ratio. Everything is drawn with vector shapes and
 glow effects at the screen's native resolution.

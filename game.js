@@ -10,7 +10,7 @@ const ctx = canvas.getContext('2d');
 const probe = document.getElementById('safe');
 
 const W = 360;
-const FONT = '"Segoe UI", "SF Pro Display", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif';
+const FONT = '"Segoe UI", "SF Pro Display", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, -apple-system, Roboto, sans-serif';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -596,7 +596,7 @@ function addScore(n) {
   if (game.score >= game.nextExtra) {
     game.lives++;
     Snd.extra();
-    game.msg = { text: 'EXTRA SHIP', color: '#5dff9a', t: 1.6 };
+    game.msg = { text: '보너스 기체 +1', color: '#5dff9a', t: 1.6 };
     game.nextExtra = game.nextExtra === 20000 ? 70000 : game.nextExtra + 70000;
   }
   if (game.score > game.hi) game.hi = game.score;
@@ -759,7 +759,7 @@ function updateEnemy(e, dt) {
         c.state = 'held';
         player.state = 'dead';
         player.respawnT = 3;
-        game.msg = { text: 'FIGHTER CAPTURED', color: '#ff4a5c', t: 3 };
+        game.msg = { text: '기체를 빼앗겼다!', color: '#ff4a5c', t: 3 };
       }
     } else {
       c.x = e.x + 26 * Math.sin(e.ang);
@@ -820,7 +820,7 @@ function hitEnemy(e) {
     });
   } else {
     game.rescue = { x: c.x, y: c.y, t: 0 };
-    game.msg = { text: 'FIGHTER RESCUED', color: '#5feaff', t: 2 };
+    game.msg = { text: '기체 구출 성공!', color: '#5feaff', t: 2 };
     Snd.rescue();
   }
 }
@@ -887,7 +887,7 @@ function updatePlayer(dt) {
       if (game.lives > 0) {
         spawnPlayer();
         eBullets = [];
-        game.msg = { text: 'READY', color: '#5feaff', t: 1.6 };
+        game.msg = { text: '준비', color: '#5feaff', t: 1.6 };
         game.diveT = Math.max(game.diveT, 2.2);
       } else {
         gameOver();
@@ -1274,15 +1274,15 @@ function drawControlPad() {
 
   if (game.dragDist < 300 && game.state !== 'over') {
     const a = 0.55 + 0.35 * Math.sin(game.anim * 4);
-    text('DRAG HERE TO MOVE  ·  HOLD TO FIRE', W / 2, ry - 24, { size: 10, color: '#9fdcff', alpha: a, spacing: 1.5, weight: 600 });
+    text('여기를 좌우로 밀어 이동  ·  누르고 있으면 발사', W / 2, ry - 24, { size: 11, color: '#9fdcff', alpha: a, weight: 600 });
   }
 }
 
 function drawHUD() {
   const y0 = L.safeTop + 10;
-  text('SCORE', 16, y0 + 6, { size: 9, color: '#7fb4e8', align: 'left', spacing: 2 });
+  text('점수', 16, y0 + 6, { size: 10, color: '#7fb4e8', align: 'left', spacing: 1 });
   text(fmt(game.score), 16, y0 + 23, { size: 19, color: '#ffffff', align: 'left', weight: 800 });
-  text('HIGH SCORE', W / 2, y0 + 6, { size: 9, color: '#ff6f8a', spacing: 2 });
+  text('최고 점수', W / 2, y0 + 6, { size: 10, color: '#ff6f8a', spacing: 1 });
   text(fmt(game.hi), W / 2, y0 + 23, { size: 19, color: '#ffffff', weight: 800 });
 
   const playing = game.state !== 'title' && game.state !== 'over';
@@ -1294,7 +1294,7 @@ function drawHUD() {
   for (let i = 0; i < Math.min(reserve, 7); i++) drawSprite(SPR.ship, 24 + i * 20, y0 + 50, 0, 0.55);
   if (game.stage > 0) {
     ctx.save();
-    const label = 'STAGE ' + game.stage;
+    const label = '스테이지 ' + game.stage;
     ctx.font = `800 10px ${FONT}`;
     const tw = ctx.measureText(label).width + 22;
     rr(W - 14 - tw, y0 + 41, tw, 18, 9);
@@ -1327,7 +1327,7 @@ function drawTitle() {
   ctx.fillStyle = lin(ctx, 0, ty + 30, 0, ty + 70, [[0, '#ffd0f0'], [1, '#ff4fa8']]);
   ctx.fillText('SWARM', W / 2 + 6, ty + 50);
   ctx.restore();
-  text('ARCADE SPACE SHOOTER', W / 2, ty + 86, { size: 10, color: '#8fb8e0', spacing: 4, weight: 600 });
+  text('노바 스웜  ·  아케이드 슈팅', W / 2, ty + 86, { size: 12, color: '#8fb8e0', spacing: 2, weight: 600 });
 
   // hero ship
   drawSprite(SPR.ship, W / 2, ty + 126 + Math.sin(t * 2) * 4, 0, 1.4);
@@ -1335,8 +1335,8 @@ function drawTitle() {
   // score table
   const py = ty + 162;
   panel(34, py, W - 68, 150);
-  text('FORMATION', 204, py + 20, { size: 9, color: '#7fb4e8', spacing: 1.5 });
-  text('DIVING', 284, py + 20, { size: 9, color: '#ffd76a', spacing: 1.5 });
+  text('대형', 204, py + 20, { size: 11, color: '#7fb4e8' });
+  text('급강하', 284, py + 20, { size: 11, color: '#ffd76a' });
   const fr = ((t * 2.4) | 0) % 2;
   [[SPR.warden[fr], 150, 400], [SPR.crab[fr], 80, 160], [SPR.zip[fr], 50, 100]].forEach(([s, a, b], i) => {
     const y = py + 50 + i * 36;
@@ -1346,22 +1346,23 @@ function drawTitle() {
   });
 
   const by = Math.min(py + 178, (L.touch ? L.zoneTop : L.H) - 112);
-  button(W / 2 - 100, by, 200, 50, L.touch ? 'TAP TO START' : 'PRESS ENTER', () => startGame(), { primary: true, size: 16 });
+  button(W / 2 - 100, by, 200, 50, L.touch ? '터치해서 시작' : 'ENTER 키로 시작', () => startGame(), { primary: true, size: 16 });
 
   const hy = by + 72;
   if (L.touch) {
-    text('Drag in the bottom pad to steer', W / 2, hy, { size: 12, color: '#a9c8e8', weight: 500 });
-    text('Your ship fires while you hold', W / 2, hy + 18, { size: 12, color: '#a9c8e8', weight: 500 });
+    text('아래 패드를 좌우로 밀어서 조종', W / 2, hy, { size: 12, color: '#a9c8e8', weight: 500 });
+    text('손가락을 대고 있으면 자동 발사', W / 2, hy + 18, { size: 12, color: '#a9c8e8', weight: 500 });
   } else {
-    text('← →  MOVE   ·   SPACE  FIRE', W / 2, hy, { size: 12, color: '#a9c8e8', spacing: 1, weight: 600 });
-    text('P  PAUSE   ·   M  SOUND', W / 2, hy + 18, { size: 12, color: '#a9c8e8', spacing: 1, weight: 600 });
+    text('← → 이동   ·   SPACE 발사', W / 2, hy, { size: 12, color: '#a9c8e8', weight: 600 });
+    text('P 일시정지   ·   M 소리', W / 2, hy + 18, { size: 12, color: '#a9c8e8', weight: 600 });
   }
+  if (window.__canInstall) button(W / 2 - 70, hy + 40, 140, 36, '앱으로 설치', () => window.__install(), { size: 13 });
 }
 
 function drawOverlays() {
   if (game.state === 'intro') {
-    if (game.challenge) drawCenterTitle('CHALLENGING STAGE', 'NO ENEMY FIRE · HIT THEM ALL', '#7fe8ff', 'rgba(80,200,255,0.9)');
-    else drawCenterTitle('STAGE ' + game.stage, game.stage === 1 ? 'GET READY' : null, '#ffffff', 'rgba(80,200,255,0.9)');
+    if (game.challenge) drawCenterTitle('보너스 스테이지', '적이 쏘지 않아요 · 모두 맞혀 보세요', '#7fe8ff', 'rgba(80,200,255,0.9)');
+    else drawCenterTitle('스테이지 ' + game.stage, game.stage === 1 ? '준비하세요' : null, '#ffffff', 'rgba(80,200,255,0.9)');
   }
   if (game.msg) {
     text(game.msg.text, W / 2, L.playerY * 0.62, { size: 18, color: game.msg.color, glow: game.msg.color, weight: 900, spacing: 3 });
@@ -1369,28 +1370,28 @@ function drawOverlays() {
   if (game.state === 'chResult') {
     const y = L.playerY * 0.38;
     panel(40, y, W - 80, 150);
-    text('NUMBER OF HITS', W / 2, y + 28, { size: 12, color: '#7fe8ff', spacing: 2 });
+    text('명중 수', W / 2, y + 28, { size: 13, color: '#7fe8ff', spacing: 1 });
     if (game.stateT > 1) text(String(game.chHits), W / 2, y + 66, { size: 40, color: '#ffffff', glow: 'rgba(80,200,255,0.8)', weight: 900 });
     if (game.stateT > 2.2) {
-      if (game.chHits === 40) text('PERFECT!  +10,000', W / 2, y + 116, { size: 16, color: '#ffd76a', glow: '#ffb000', weight: 900 });
-      else text('BONUS  +' + fmt(game.chHits * 100), W / 2, y + 116, { size: 16, color: '#ffd76a', weight: 800 });
+      if (game.chHits === 40) text('퍼펙트!  +10,000', W / 2, y + 116, { size: 16, color: '#ffd76a', glow: '#ffb000', weight: 900 });
+      else text('보너스  +' + fmt(game.chHits * 100), W / 2, y + 116, { size: 16, color: '#ffd76a', weight: 800 });
     }
   }
   if (game.state === 'over') {
     if (game.stateT < 2.5) {
-      drawCenterTitle('GAME OVER', null, '#ff4a6a', 'rgba(255,60,90,0.9)');
+      drawCenterTitle('게임 오버', null, '#ff4a6a', 'rgba(255,60,90,0.9)');
     } else {
       const y = L.playerY * 0.3;
       panel(30, y, W - 60, 222);
-      text('GAME OVER', W / 2, y + 32, { size: 22, color: '#ff4a6a', glow: 'rgba(255,60,90,0.8)', weight: 900, spacing: 3 });
+      text('게임 오버', W / 2, y + 32, { size: 22, color: '#ff4a6a', glow: 'rgba(255,60,90,0.8)', weight: 900, spacing: 3 });
       const ratio = game.shots ? ((game.hits / game.shots) * 100).toFixed(1) : '0.0';
-      const rows = [['SCORE', fmt(game.score)], ['STAGE', String(game.stage)], ['SHOTS FIRED', fmt(game.shots)], ['HITS', fmt(game.hits)], ['ACCURACY', ratio + '%']];
+      const rows = [['점수', fmt(game.score)], ['스테이지', String(game.stage)], ['발사 수', fmt(game.shots)], ['명중 수', fmt(game.hits)], ['명중률', ratio + '%']];
       rows.forEach(([a, b], i) => {
         const ry = y + 76 + i * 28;
-        text(a, 56, ry, { size: 12, color: '#9fc4e8', align: 'left', spacing: 1.5, weight: 600 });
+        text(a, 56, ry, { size: 13, color: '#9fc4e8', align: 'left', weight: 600 });
         text(b, W - 56, ry, { size: 16, color: '#ffffff', align: 'right', weight: 800 });
       });
-      if (game.stateT > 3) button(W / 2 - 90, y + 240, 180, 46, 'CONTINUE', () => toTitle(), { primary: true });
+      if (game.stateT > 3) button(W / 2 - 90, y + 240, 180, 46, '처음 화면으로', () => toTitle(), { primary: true });
     }
   }
   if (game.paused) {
@@ -1399,18 +1400,18 @@ function drawOverlays() {
     const h = L.touch ? 300 : 230;
     const y = L.H * 0.5 - h / 2 - 30;
     panel(40, y, W - 80, h);
-    text('PAUSED', W / 2, y + 36, { size: 24, color: '#ffffff', glow: 'rgba(80,200,255,0.8)', weight: 900, spacing: 4 });
-    button(W / 2 - 90, y + 70, 180, 46, 'RESUME', () => { game.paused = false; }, { primary: true });
-    button(W / 2 - 90, y + 128, 180, 40, Snd.muted ? 'SOUND: OFF' : 'SOUND: ON', () => Snd.toggle());
+    text('일시정지', W / 2, y + 36, { size: 24, color: '#ffffff', glow: 'rgba(80,200,255,0.8)', weight: 900, spacing: 4 });
+    button(W / 2 - 90, y + 70, 180, 46, '계속하기', () => { game.paused = false; }, { primary: true });
+    button(W / 2 - 90, y + 128, 180, 40, Snd.muted ? '소리: 꺼짐' : '소리: 켜짐', () => Snd.toggle());
     let qy = y + 180;
     if (L.touch) {
-      text('CONTROL SENSITIVITY', W / 2, y + 194, { size: 10, color: '#9fc4e8', spacing: 2, weight: 600 });
+      text('조작 감도', W / 2, y + 194, { size: 12, color: '#9fc4e8', spacing: 1, weight: 600 });
       button(W / 2 - 100, y + 208, 44, 40, '−', () => setSens(game.sens - 0.2), { size: 22 });
       text(game.sens.toFixed(1) + '×', W / 2, y + 229, { size: 20, color: '#ffffff', weight: 800 });
       button(W / 2 + 56, y + 208, 44, 40, '+', () => setSens(game.sens + 0.2), { size: 22 });
       qy = y + 256;
     }
-    button(W / 2 - 60, qy, 120, 34, 'QUIT', () => { store.set('novaswarm.hi', game.hi); toTitle(); }, { size: 13 });
+    button(W / 2 - 60, qy, 120, 34, '그만하기', () => { store.set('novaswarm.hi', game.hi); toTitle(); }, { size: 13 });
   }
 }
 
