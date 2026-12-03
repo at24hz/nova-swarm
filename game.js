@@ -602,10 +602,12 @@ function addScore(n) {
   if (game.score > game.hi) game.hi = game.score;
 }
 
+function saveHi() { store.set('novaswarm.hi', game.hi); }
+
 function gameOver() {
   game.state = 'over'; game.stateT = 0;
   game.msg = null;
-  store.set('novaswarm.hi', game.hi);
+  saveHi();
   Snd.gameOver();
 }
 
@@ -788,7 +790,6 @@ const ENEMY_COLORS = {
 };
 
 function hitEnemy(e) {
-  game.hits++;
   if (e.hp > 1) { e.hp--; e.flash = 0.12; Snd.hit(); return; }
   e.dead = true;
   const diving = e.state !== 'form' && !e.entering;
@@ -875,7 +876,7 @@ function updatePlayer(dt) {
       } else {
         pBullets.push({ x: player.x, y: player.y - 16 });
       }
-      game.shots++;
+      game.shots += player.dual ? 2 : 1; // per bullet, so accuracy stays within 100%
       player.fireCD = 0.17;
       Snd.shoot();
     }
@@ -926,6 +927,7 @@ function updateWorld(dt) {
       const hb = HB[e.type];
       if (Math.abs(b.x - e.x) < hb[0] && Math.abs(b.y - e.y) < hb[1]) {
         b.dead = true;
+        game.hits++; // only bullets count as hits; ramming an enemy is not a shot
         hitEnemy(e);
         break;
       }
@@ -1411,7 +1413,7 @@ function drawOverlays() {
       button(W / 2 + 56, y + 208, 44, 40, '+', () => setSens(game.sens + 0.2), { size: 22 });
       qy = y + 256;
     }
-    button(W / 2 - 60, qy, 120, 34, '그만하기', () => { store.set('novaswarm.hi', game.hi); toTitle(); }, { size: 13 });
+    button(W / 2 - 60, qy, 120, 34, '그만하기', () => { saveHi(); toTitle(); }, { size: 13 });
   }
 }
 
@@ -1518,7 +1520,14 @@ const endTouch = (e) => { if (e.pointerId === touch.id) { touch.active = false; 
 canvas.addEventListener('pointerup', endTouch);
 canvas.addEventListener('pointercancel', endTouch);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('visibilitychange', () => { if (document.hidden && playing()) game.paused = true; });
+// Save the high score whenever the page is hidden or closed: on phones the app is
+// usually swiped away mid-game, and the score was only stored at game over.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  saveHi();
+  if (playing()) game.paused = true;
+});
+window.addEventListener('pagehide', saveHi);
 window.addEventListener('resize', layout);
 window.addEventListener('orientationchange', () => setTimeout(layout, 200));
 
