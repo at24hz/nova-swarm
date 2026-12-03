@@ -1,0 +1,39 @@
+# Nova Swarm
+
+An original arcade-style fixed shooter, built as an installable PWA (works offline).
+Plain HTML5 Canvas + JavaScript, no build step, no dependencies.
+
+**Play:** https://at24hz.github.io/nova-swarm/
+
+## Controls
+
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Move | ← → / A D | Drag |
+| Fire | Space / Z | Hold (auto-fire) |
+| Pause | P / Esc | Pause icon (top right) |
+| Sound | M | Speaker icon (top right) |
+
+## Gameplay
+
+- Enemy waves fly in on curved paths and form up, then dive at you.
+- Wardens (purple) take two hits and can fire a capture beam. Shoot a warden
+  carrying your captured fighter while it dives to get it back as a dual fighter.
+- Every 4th stage starting at stage 3 is a challenging stage: no enemy fire, 40 targets.
+- Bonus ships at 20,000 and 70,000 points, then every 70,000.
+
+## Run locally
+
+```
+node serve.js . 8123
+```
+
+Open http://localhost:8123. The service worker needs `http://localhost` or HTTPS.
+
+## Files
+
+- `index.html` – page shell, install button, service worker registration
+- `game.js` – the whole game (sprites, sound synthesis, logic, rendering)
+- `sw.js` – offline cache (network first, cache fallback). Bump `VERSION` on release.
+- `manifest.webmanifest`, `icons/` – PWA metadata
+- `serve.js` – tiny static server for local testing

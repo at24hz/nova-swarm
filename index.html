@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-fullscreen">
+<meta name="apple-mobile-web-app-title" content="Nova Swarm">
+<meta name="description" content="Arcade-style space shooter. Installable, works offline.">
+<title>Nova Swarm</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    overscroll-behavior: none; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas {
+    display: block; image-rendering: pixelated; image-rendering: crisp-edges;
+    background: #000; touch-action: none;
+  }
+  #install {
+    position: fixed; right: 12px; bottom: 12px; display: none;
+    font: bold 13px/1 monospace; letter-spacing: 1px; color: #000; background: #38e8ff;
+    border: 0; border-radius: 4px; padding: 10px 14px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Nova Swarm game screen"></canvas>
+<button id="install" type="button">INSTALL</button>
+<script src="game.js"></script>
+<script>
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+  let deferredPrompt = null;
+  const btn = document.getElementById('install');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); deferredPrompt = e; btn.style.display = 'block';
+  });
+  btn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    btn.style.display = 'none';
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice.catch(() => {});
+    deferredPrompt = null;
+  });
+  window.addEventListener('appinstalled', () => { btn.style.display = 'none'; });
+</script>
+</body>
+</html>
