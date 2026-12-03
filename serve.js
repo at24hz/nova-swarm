@@ -3,7 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const root = path.resolve(process.argv[2] || '.');
-const port = Number(process.argv[3] || 8123);
+const port = Number(process.env.PORT || process.argv[3] || 8123);
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.webmanifest': 'application/manifest+json', '.json': 'application/json',
