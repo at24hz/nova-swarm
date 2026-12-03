@@ -39,6 +39,9 @@ On iPhone the game plays through the speaker even with the silent switch on.
 - Wardens (purple) take two hits and can fire a capture beam. Shoot a warden
   carrying your captured fighter while it dives to get it back as a dual fighter.
 - Every 4th stage starting at stage 3 is a challenging stage: no enemy fire, 40 targets.
+- Destroy all 8 ships of an incoming wave before they settle into formation (or,
+  in a challenging stage, before they fly off) for a group bonus: 1,000 points,
+  rising to 1,500 / 2,000 / 3,000 every two challenging stages.
 - Bonus ships at 20,000 and 70,000 points, then every 70,000.
 
 ## Run locally

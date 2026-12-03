@@ -362,6 +362,17 @@ const Snd = {
         this.sfx = ac.createGain();
         this.sfx.gain.value = 1;
         this.sfx.connect(this.master);
+        // "heavy" bus: soft saturation adds harmonics so low thumps still
+        // come through small phone speakers that can't play deep bass.
+        const ws = ac.createWaveShaper();
+        const curve = new Float32Array(1024);
+        for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 3.2) / Math.tanh(3.2); }
+        ws.curve = curve; ws.oversample = '2x';
+        this.heavy = ac.createGain();
+        this.heavy.gain.value = 0.9;
+        const hOut = ac.createGain();
+        hOut.gain.value = 0.75;
+        this.heavy.connect(ws).connect(hOut).connect(this.sfx);
         const mf = ac.createBiquadFilter();
         mf.type = 'lowpass'; mf.frequency.value = 4200; mf.Q.value = 0.3;
         mf.connect(this.master);
@@ -476,14 +487,19 @@ const Snd = {
     this.tone(1720, 0.12, 'sine', 0.05, 0, 0.01);
     this.noise(0.08, 0.14, 5200, 1600, 0, 'bandpass', this.sfx, 2);
   },
+  // Rolling triple thump ("boom-boom-boom"), lower and heavier for big enemies.
   boom(type) {
-    const p = { zip: 1.2, crab: 1, warden: 0.78, traitor: 0.7 }[type] || 1;
-    this.noise(0.07, 0.26, 8000, 3000, 0, 'highpass');
-    this.noise(0.5 / p, 0.32, 2800 * p, 80, 0.005);
-    this.tone(180 * p, 0.28, 'sine', 0.26, 36);
-    this.tone(95 * p, 0.2, 'square', 0.05, 40, 0.01);
-    this.tone(990 * p, 0.09, 'square', 0.03, 1980 * p, 0.03);
-    this.tone(1480 * p, 0.14, 'triangle', 0.05, 0, 0.08);
+    const p = { zip: 1.15, crab: 1, warden: 0.8, traitor: 0.75 }[type] || 1;
+    const H = this.heavy;
+    this.noise(0.05, 0.2, 6000, 2000, 0, 'highpass');
+    this.noise(0.9 / p, 0.4, 1500 * p, 50, 0, 'lowpass', H);
+    [0, 0.085, 0.18].forEach((dt, i) => {
+      const v = [1, 0.72, 0.5][i];
+      const f = 140 * p * (1 - i * 0.12);
+      this.tone(f, 0.38, 'sine', 0.55 * v, 30, dt, H);
+      this.tone(f / 2, 0.3, 'triangle', 0.3 * v, 28, dt, H);
+      if (i) this.noise(0.28, 0.3 * v, 1000 * p, 70, dt, 'lowpass', H);
+    });
   },
   playerDie() {
     this.noise(0.08, 0.3, 8000, 3000, 0, 'highpass');
@@ -754,15 +770,40 @@ function nextStage() {
   game.elapsed = 0; game.diveT = 2.5;
   form.t = 0; form.bt = 0; form.mix = 0;
   game.challenge = game.stage % 4 === 3;
-  game.chHits = 0; game.chBonusGiven = false;
+  game.chHits = 0; game.chBonusGiven = false; game.groups = {};
   game.state = 'intro'; game.stateT = 0;
   if (game.challenge) { Snd.challenge(); buildChallenge(); }
   else { if (game.stage > 1) Snd.stageStart(); buildStage(); }
   game.spawnQ.sort((a, b) => a.t - b.t);
 }
 
+// Waves (groups of 8) start at least 3 s apart, so the start time identifies the group.
 function queue(t, type, col, row, path, speed) {
-  game.spawnQ.push({ t, type, col, row, path, speed });
+  const g = Math.floor(t / 3);
+  game.groups[g] = game.groups[g] || { total: 0, killed: 0, broken: false };
+  game.groups[g].total++;
+  game.spawnQ.push({ t, type, col, row, path, speed, g });
+}
+
+// Destroying a whole group before it settles (or, in a bonus stage, before it
+// flies off) pays 1000 / 1500 / 2000 / 3000, rising every two bonus stages.
+function groupBonus() {
+  const tier = Math.min(3, Math.floor(Math.floor(game.stage / 4) / 2));
+  return [1000, 1500, 2000, 3000][tier];
+}
+function groupEscaped(e) {
+  const g = game.groups[e.grp];
+  if (g) g.broken = true;
+}
+function groupKill(e) {
+  const g = game.groups[e.grp];
+  if (!g || g.broken || !e.entering) return;
+  g.killed++;
+  if (g.killed < g.total) return;
+  const pts = groupBonus();
+  addScore(pts);
+  popups.push({ x: clamp(e.x, 70, W - 70), y: e.y, text: '전멸 보너스 ' + pts, t: 1.8, big: true });
+  Snd.extra();
 }
 
 function buildStage() {
@@ -812,7 +853,7 @@ function makeEnemy(q) {
     state: 'enter', entering: true, path: q.path, d: 0, pi: 0, speed: q.speed,
     hp: q.type === 'warden' ? 2 : 1,
     shots: (!game.challenge && game.stage > 1 && Math.random() < 0.25) ? 1 : 0,
-    captive: null, beamT: 0, beamLen: 0, dead: false, chal: game.challenge, flash: 0,
+    grp: q.g, captive: null, beamT: 0, beamLen: 0, dead: false, chal: game.challenge, flash: 0,
   };
 }
 
@@ -926,7 +967,7 @@ function updateEnemy(e, dt) {
     case 'enter':
       maybeShoot(e, dt);
       if (followPath(e, dt)) {
-        if (e.chal) e.dead = true;
+        if (e.chal) { e.dead = true; groupEscaped(e); }
         else e.state = 'toSlot';
       }
       break;
@@ -934,7 +975,7 @@ function updateEnemy(e, dt) {
       const tx = slotX(e.col), ty = slotY(e.row);
       const dx = tx - e.x, dy = ty - e.y, dist = Math.hypot(dx, dy);
       const step = Math.max(150, e.speed * 0.9) * dt;
-      if (dist <= step + 0.5) { e.x = tx; e.y = ty; e.state = 'form'; e.entering = false; }
+      if (dist <= step + 0.5) { e.x = tx; e.y = ty; e.state = 'form'; if (e.entering) groupEscaped(e); e.entering = false; }
       else { e.x += (dx / dist) * step; e.y += (dy / dist) * step; }
       break;
     }
@@ -1027,6 +1068,7 @@ function hitEnemy(e) {
   if (e.chal) { pts = 100; game.chHits++; }
   if (diving && !e.chal) popups.push({ x: e.x, y: e.y, text: String(pts), t: 1 });
   addScore(pts);
+  groupKill(e);
   explode(e.x, e.y, ENEMY_COLORS[e.type], e.type === 'warden' ? 34 : 24, e.type === 'warden' ? 190 : 150);
   game.shake = Math.max(game.shake, e.type === 'warden' ? 4 : 2);
   Snd.boom(e.type);
@@ -1463,7 +1505,10 @@ function drawEffects() {
   }
   ctx.restore();
   for (const p of popups) {
-    text(p.text, p.x, p.y - 6 - (1 - p.t) * 18, { size: 12, color: '#bff6ff', glow: '#3ff0ff', alpha: clamp(p.t * 2, 0, 1) });
+    if (p.big) {
+      const a = clamp(p.t * 2, 0, 1), pop = 1 + Math.max(0, p.t - 1.6) * 3;
+      text(p.text, p.x, p.y - 10 - (1.8 - p.t) * 14, { size: 17 * pop, color: '#ffe36b', glow: '#ff9d2e', weight: 900, alpha: a });
+    } else text(p.text, p.x, p.y - 6 - (1 - p.t) * 18, { size: 12, color: '#bff6ff', glow: '#3ff0ff', alpha: clamp(p.t * 2, 0, 1) });
   }
 }
 
