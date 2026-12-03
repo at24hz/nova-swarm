@@ -13,6 +13,7 @@ Plain HTML5 Canvas + JavaScript, no build step, no dependencies.
 | Fire | Space / Z | Hold anywhere (auto-fire) |
 | Pause | P / Esc | Pause icon (top right) |
 | Sound | M | Speaker icon (top right) |
+| Music | B | Pause menu |
 
 On touch screens the ship sits above a control pad, so your finger never covers
 the playfield. The pad works like a touchpad: drag distance × sensitivity moves
@@ -24,6 +25,13 @@ offers installation, the title screen shows an "앱으로 설치" (install) butt
 The game fills the screen: the playfield is 360 units wide and its height
 follows the device's aspect ratio. Everything is drawn with vector shapes and
 glow effects at the screen's native resolution.
+
+## Sound
+
+All audio is synthesized with Web Audio: layered sound effects, a stage-start
+fanfare, and step-sequenced background music (a separate track for bonus
+stages). Music and sound can be switched off separately in the pause menu.
+On iPhone the game plays through the speaker even with the silent switch on.
 
 ## Gameplay
 

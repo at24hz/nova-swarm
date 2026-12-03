@@ -300,68 +300,199 @@ function drawBackground() {
 /* ------------------------------------------------------------------ */
 /* Sound (synthesized)                                                 */
 /* ------------------------------------------------------------------ */
+const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+// Music: 16th-note step sequencer. chords[bar] = [root, third, fifth] (MIDI).
+// lead = [[bar, step, note, lengthInSteps], ...]
+const TRACKS = {
+  main: {
+    bpm: 126, kick: [0, 8, 11], leadLoops: [true, false],
+    chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62],
+             [57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 56, 59]],
+    lead: [
+      [0, 0, 76, 4], [0, 4, 72, 2], [0, 6, 74, 2], [0, 8, 76, 4], [0, 12, 79, 4],
+      [1, 0, 77, 6], [1, 6, 76, 2], [1, 8, 74, 4], [1, 12, 72, 4],
+      [2, 0, 72, 4], [2, 4, 74, 2], [2, 6, 76, 2], [2, 8, 79, 6], [2, 14, 76, 2],
+      [3, 0, 74, 8], [3, 8, 71, 4], [3, 12, 74, 4],
+      [4, 0, 76, 4], [4, 4, 81, 4], [4, 8, 79, 2], [4, 10, 77, 2], [4, 12, 76, 4],
+      [5, 0, 77, 4], [5, 4, 76, 2], [5, 6, 74, 2], [5, 8, 72, 4], [5, 12, 69, 4],
+      [6, 0, 71, 4], [6, 4, 74, 4], [6, 8, 79, 4], [6, 12, 77, 4],
+      [7, 0, 76, 8], [7, 8, 80, 4], [7, 12, 83, 4],
+    ],
+  },
+  bonus: {
+    bpm: 148, kick: [0, 4, 8, 12], leadLoops: [true],
+    chords: [[48, 52, 55], [57, 60, 64], [53, 57, 60], [55, 59, 62]],
+    lead: [
+      [0, 0, 72, 2], [0, 2, 76, 2], [0, 4, 79, 2], [0, 6, 84, 2], [0, 8, 79, 2], [0, 10, 76, 2], [0, 12, 79, 4],
+      [1, 0, 81, 2], [1, 2, 79, 2], [1, 4, 76, 2], [1, 6, 72, 2], [1, 8, 76, 4], [1, 12, 72, 4],
+      [2, 0, 77, 2], [2, 2, 81, 2], [2, 4, 84, 4], [2, 8, 81, 2], [2, 10, 77, 2], [2, 12, 81, 4],
+      [3, 0, 79, 6], [3, 6, 77, 2], [3, 8, 76, 2], [3, 10, 74, 2], [3, 12, 71, 4],
+    ],
+  },
+};
+for (const tr of Object.values(TRACKS)) {
+  tr.bars = tr.chords.length;
+  tr.len = tr.bars * 16 * tr.leadLoops.length;
+  tr.leadAt = {};
+  for (const [bar, st, n, l] of tr.lead) tr.leadAt[bar * 16 + st] = [n, l];
+}
+
+const MUSIC_VOL = 0.55;
 const Snd = {
-  ac: null, master: null, noiseBuf: null, muted: store.get('novaswarm.muted', false),
+  ac: null, master: null, sfx: null, musicBus: null, noiseBuf: null,
+  muted: store.get('novaswarm.muted', false),
+  musicOn: store.get('novaswarm.music', true),
+  mus: { playing: false, track: null, step: 0, next: 0 },
   unlock() {
     if (!this.ac) {
       try {
+        // iOS: play through the speaker even when the ring/silent switch is on.
+        if (navigator.audioSession) navigator.audioSession.type = 'playback';
+        else this.iosSilentLoop();
         const AC = window.AudioContext || window.webkitAudioContext;
-        this.ac = new AC();
-        this.master = this.ac.createGain();
-        this.master.gain.value = this.muted ? 0 : 0.45;
-        this.master.connect(this.ac.destination);
-        const len = this.ac.sampleRate;
-        this.noiseBuf = this.ac.createBuffer(1, len, this.ac.sampleRate);
+        const ac = this.ac = new AC();
+        const comp = ac.createDynamicsCompressor();
+        comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4;
+        comp.attack.value = 0.003; comp.release.value = 0.2;
+        comp.connect(ac.destination);
+        this.master = ac.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.6;
+        this.master.connect(comp);
+        this.sfx = ac.createGain();
+        this.sfx.gain.value = 1;
+        this.sfx.connect(this.master);
+        const mf = ac.createBiquadFilter();
+        mf.type = 'lowpass'; mf.frequency.value = 4200; mf.Q.value = 0.3;
+        mf.connect(this.master);
+        this.musicBus = ac.createGain();
+        this.musicBus.gain.value = 0;
+        this.musicBus.connect(mf);
+        const len = ac.sampleRate;
+        this.noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
         const d = this.noiseBuf.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       } catch (e) { this.ac = null; }
     }
-    if (this.ac && this.ac.state === 'suspended') this.ac.resume();
+    if (this.silent && this.silent.paused) this.silent.play().catch(() => {});
+    if (this.ac && this.ac.state !== 'running') this.ac.resume().catch(() => {});
+  },
+  // Older iOS: a looping silent <audio> switches the page to the "playback"
+  // audio session, so Web Audio is no longer muted by the silent switch.
+  iosSilentLoop() {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios || this.silent) return;
+    const n = 4000, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+    const a = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+    a.loop = true; a.setAttribute('playsinline', ''); a.setAttribute('x-webkit-airplay', 'deny');
+    this.silent = a;
+  },
+  suspend(hidden) {
+    if (!this.ac) return;
+    if (hidden) { this.ac.suspend().catch(() => {}); if (this.silent) this.silent.pause(); }
+    else this.unlock();
   },
   toggle() {
     this.muted = !this.muted;
     store.set('novaswarm.muted', this.muted);
-    if (this.master) this.master.gain.value = this.muted ? 0 : 0.45;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.6;
   },
-  tone(f, d, type = 'square', vol = 0.08, to = 0, delay = 0) {
+  toggleMusic() {
+    this.musicOn = !this.musicOn;
+    store.set('novaswarm.music', this.musicOn);
+  },
+
+  /* ---- building blocks ---- */
+  tone(f, d, type = 'square', vol = 0.08, to = 0, delay = 0, dest = this.sfx, attack = 0) {
     if (!this.ac) return null;
     const t = this.ac.currentTime + delay;
+    return this.toneAt(t, f, d, type, vol, to, dest, attack);
+  },
+  toneAt(t, f, d, type, vol, to, dest, attack = 0, detune = 0) {
     const o = this.ac.createOscillator();
     const g = this.ac.createGain();
     o.type = type;
     o.frequency.setValueAtTime(f, t);
+    if (detune) o.detune.value = detune;
     if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
-    g.gain.setValueAtTime(vol, t);
+    if (attack) {
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    } else g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(dest);
     o.start(t);
     o.stop(t + d + 0.03);
     return o;
   },
-  noise(d, vol = 0.2, f0 = 2000, f1 = 120, delay = 0) {
+  noise(d, vol = 0.2, f0 = 2000, f1 = 120, delay = 0, type = 'lowpass', dest = this.sfx, q = 0.8) {
     if (!this.ac) return;
-    const t = this.ac.currentTime + delay;
+    this.noiseAt(this.ac.currentTime + delay, d, vol, f0, f1, type, dest, q);
+  },
+  noiseAt(t, d, vol, f0, f1, type, dest, q = 0.8) {
     const src = this.ac.createBufferSource();
     src.buffer = this.noiseBuf;
+    src.loop = true;
     const fl = this.ac.createBiquadFilter();
-    fl.type = 'lowpass';
+    fl.type = type;
+    fl.Q.value = q;
     fl.frequency.setValueAtTime(f0, t);
     fl.frequency.exponentialRampToValueAtTime(f1, t + d);
     const g = this.ac.createGain();
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    src.connect(fl).connect(g).connect(this.master);
-    src.start(t);
+    src.connect(fl).connect(g).connect(dest);
+    src.start(t, Math.random() * 0.5);
     src.stop(t + d + 0.03);
   },
-  shoot() { this.tone(1400, 0.08, 'square', 0.035, 420); this.tone(700, 0.06, 'triangle', 0.04, 300); },
-  hit() { this.tone(500, 0.08, 'square', 0.07, 900); },
-  boom() { this.noise(0.32, 0.25, 3200, 140); this.tone(200, 0.18, 'triangle', 0.09, 50); },
-  playerDie() {
-    this.noise(1.2, 0.35, 1800, 60);
-    this.tone(600, 1.0, 'sawtooth', 0.07, 40);
+  kickAt(t, vol, dest) {
+    this.toneAt(t, 160, 0.16, 'sine', vol, 42, dest);
+    this.toneAt(t, 900, 0.02, 'triangle', vol * 0.25, 200, dest);
   },
-  dive() { this.tone(900, 0.35, 'sine', 0.03, 250); },
+  snareAt(t, vol, dest) {
+    this.noiseAt(t, 0.14, vol, 2600, 1200, 'bandpass', dest, 0.7);
+    this.toneAt(t, 210, 0.08, 'triangle', vol * 0.6, 150, dest);
+  },
+  hatAt(t, vol, dest) { this.noiseAt(t, 0.035, vol, 9000, 7000, 'highpass', dest); },
+  crash(delay, vol = 0.12) { this.noise(1.0, vol, 9000, 4000, delay, 'highpass'); },
+
+  /* ---- sound effects ---- */
+  shoot() {
+    const j = 1 + (Math.random() - 0.5) * 0.08;
+    this.tone(2100 * j, 0.09, 'square', 0.022, 520);
+    this.tone(1050 * j, 0.13, 'sawtooth', 0.02, 180);
+    this.tone(190, 0.07, 'sine', 0.13, 65);
+    this.noise(0.05, 0.05, 7000, 2500, 0, 'highpass');
+  },
+  hit() {
+    this.tone(1250, 0.09, 'square', 0.04, 1900);
+    this.tone(640, 0.16, 'triangle', 0.09, 400);
+    this.tone(1720, 0.12, 'sine', 0.05, 0, 0.01);
+    this.noise(0.08, 0.14, 5200, 1600, 0, 'bandpass', this.sfx, 2);
+  },
+  boom(type) {
+    const p = { zip: 1.2, crab: 1, warden: 0.78, traitor: 0.7 }[type] || 1;
+    this.noise(0.07, 0.26, 8000, 3000, 0, 'highpass');
+    this.noise(0.5 / p, 0.32, 2800 * p, 80, 0.005);
+    this.tone(180 * p, 0.28, 'sine', 0.26, 36);
+    this.tone(95 * p, 0.2, 'square', 0.05, 40, 0.01);
+    this.tone(990 * p, 0.09, 'square', 0.03, 1980 * p, 0.03);
+    this.tone(1480 * p, 0.14, 'triangle', 0.05, 0, 0.08);
+  },
+  playerDie() {
+    this.noise(0.08, 0.3, 8000, 3000, 0, 'highpass');
+    this.noise(1.4, 0.4, 2200, 50);
+    this.tone(130, 0.7, 'sine', 0.3, 30);
+    this.tone(620, 1.1, 'sawtooth', 0.06, 40);
+    this.tone(640, 1.1, 'sawtooth', 0.05, 45, 0.02);
+  },
+  dive() { this.tone(950, 0.4, 'sine', 0.035, 240); this.tone(960, 0.4, 'triangle', 0.02, 250, 0.03); },
   beam() {
     if (!this.ac) return;
     const t = this.ac.currentTime;
@@ -375,10 +506,10 @@ const Snd = {
     lg.gain.value = 140;
     lfo.connect(lg).connect(o.frequency);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.09, t + 0.3);
-    g.gain.setValueAtTime(0.09, t + 3.1);
+    g.gain.exponentialRampToValueAtTime(0.1, t + 0.3);
+    g.gain.setValueAtTime(0.1, t + 3.1);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 3.7);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(this.sfx);
     o.start(t); lfo.start(t);
     o.stop(t + 3.8); lfo.stop(t + 3.8);
   },
@@ -391,23 +522,120 @@ const Snd = {
   extra() {
     [880, 1175, 1568, 1175, 1568, 2093].forEach((f, i) => this.tone(f, 0.1, 'square', 0.05, 0, i * 0.07));
   },
+  // brass-like stab: detuned saws + a square an octave up
+  stab(notes, delay, d, vol = 0.035) {
+    for (const n of notes) {
+      this.tone(midi(n), d, 'sawtooth', vol, 0, delay, this.sfx, 0.01);
+      this.tone(midi(n) * 1.004, d, 'sawtooth', vol * 0.8, 0, delay, this.sfx, 0.01);
+    }
+    this.tone(midi(notes[0] - 12), d, 'triangle', vol * 3, 0, delay, this.sfx, 0.01);
+  },
+  drumHit(delay, vol = 0.5) {
+    if (!this.ac) return;
+    this.kickAt(this.ac.currentTime + delay, vol, this.sfx);
+  },
+  // Played at the start of every normal stage (game start has its own jingle).
+  stageStart() {
+    [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => this.tone(midi(n), 0.12, 'square', 0.035, 0, i * 0.055));
+    this.stab([67, 72, 76], 0.42, 0.16);
+    this.drumHit(0.42);
+    this.stab([69, 74, 77], 0.62, 0.16);
+    this.drumHit(0.62);
+    this.stab([72, 76, 79, 84], 0.86, 0.9, 0.04);
+    this.drumHit(0.86, 0.6);
+    this.crash(0.86);
+  },
   jingle() {
     const seq = [
-      [392, 0.12], [523, 0.12], [659, 0.12], [784, 0.24], [0, 0.06],
-      [698, 0.12], [659, 0.12], [587, 0.12], [659, 0.18], [523, 0.12],
-      [587, 0.12], [698, 0.12], [880, 0.12], [784, 0.42],
+      [67, 0.12], [72, 0.12], [76, 0.12], [79, 0.24], [0, 0.06],
+      [77, 0.12], [76, 0.12], [74, 0.12], [76, 0.18], [72, 0.12],
+      [74, 0.12], [77, 0.12], [81, 0.12], [79, 0.42],
     ];
     let t = 0;
-    for (const [f, d] of seq) {
-      if (f) { this.tone(f, d * 0.95, 'square', 0.05, 0, t); this.tone(f / 2, d * 0.95, 'triangle', 0.08, 0, t); }
+    for (const [n, d] of seq) {
+      if (n) {
+        this.tone(midi(n), d * 0.95, 'square', 0.045, 0, t);
+        this.tone(midi(n) * 1.005, d * 0.95, 'sawtooth', 0.02, 0, t);
+        this.tone(midi(n - 12), d * 0.95, 'triangle', 0.08, 0, t);
+      }
       t += d;
     }
+    [0, 0.36, 0.72, 1.08, 1.44].forEach((dt) => this.drumHit(dt, 0.4));
+    this.stab([67, 72, 76, 79], t - 0.42, 0.8, 0.03);
+    this.crash(t - 0.42);
   },
   challenge() {
-    [523, 587, 659, 784, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.14, 'triangle', 0.1, 0, i * 0.12));
+    [72, 74, 76, 79, 76, 79, 84].forEach((n, i) => {
+      this.tone(midi(n), 0.14, 'triangle', 0.1, 0, i * 0.12);
+      this.tone(midi(n + 12), 0.1, 'square', 0.025, 0, i * 0.12);
+      if (i % 2 === 0) this.drumHit(i * 0.12, 0.35);
+    });
+    this.stab([72, 76, 79, 84], 0.84, 0.9, 0.035);
+    this.crash(0.84);
   },
   gameOver() {
     [523, 494, 440, 392, 349, 330, 294, 262].forEach((f, i) => this.tone(f, 0.24, 'triangle', 0.1, 0, i * 0.22));
+  },
+
+  /* ---- background music ---- */
+  // Called every frame; schedules notes a little ahead of time.
+  music(want, name) {
+    if (!this.ac) return;
+    const m = this.mus, bus = this.musicBus.gain;
+    const t = this.ac.currentTime;
+    want = want && this.musicOn && this.ac.state === 'running';
+    const track = TRACKS[name];
+    if (want && (!m.playing || m.track !== track)) {
+      m.playing = true; m.track = track; m.step = 0; m.next = t + 0.08;
+      bus.cancelScheduledValues(t);
+      bus.setValueAtTime(bus.value, t);
+      bus.linearRampToValueAtTime(MUSIC_VOL, t + 0.5);
+    } else if (!want && m.playing) {
+      m.playing = false;
+      bus.cancelScheduledValues(t);
+      bus.setValueAtTime(bus.value, t);
+      bus.linearRampToValueAtTime(0, t + 0.3);
+    }
+    if (!m.playing) return;
+    if (m.next < t - 0.3) m.next = t + 0.05; // fell behind (tab was throttled)
+    const spb = 60 / track.bpm / 4;
+    while (m.next < t + 0.2) {
+      this.musicStep(track, m.step, m.next, spb);
+      m.step = (m.step + 1) % track.len;
+      m.next += spb;
+    }
+  },
+  musicStep(tr, step, t, spb) {
+    const out = this.musicBus;
+    const s = step % 16;
+    const barAbs = Math.floor(step / 16);
+    const bar = barAbs % tr.bars;
+    const loop = Math.floor(barAbs / tr.bars);
+    const ch = tr.chords[bar];
+    // drums
+    if (tr.kick.includes(s)) this.kickAt(t, 0.5, out);
+    if (s === 4 || s === 12) this.snareAt(t, 0.22, out);
+    if (s % 2 === 1) this.hatAt(t, s % 4 === 3 ? 0.07 : 0.045, out);
+    // bass: eighth notes, root with octave jumps
+    if (s % 2 === 0) {
+      const n = ch[0] - 12 + (s % 8 === 6 ? 12 : 0);
+      this.toneAt(t, midi(n), spb * 1.7, 'sawtooth', 0.09, 0, out, 0.005);
+      this.toneAt(t, midi(n), spb * 1.7, 'triangle', 0.16, 0, out, 0.005);
+    }
+    // arpeggio
+    const an = ch[[0, 1, 2, 1][s % 4]] + 12 + (s >= 8 ? 12 : 0);
+    this.toneAt(t, midi(an), spb * 0.9, 'square', 0.022, 0, out);
+    // pad on each bar
+    if (s === 0) for (const n of ch) this.toneAt(t, midi(n), spb * 15, 'triangle', 0.03, 0, out, 0.15);
+    // lead melody (on alternate loops for 'main' to give it room to breathe)
+    if (tr.leadLoops[loop % tr.leadLoops.length]) {
+      const ld = tr.leadAt[bar * 16 + s];
+      if (ld) {
+        const d = ld[1] * spb * 0.95;
+        this.toneAt(t, midi(ld[0]), d, 'square', 0.045, 0, out, 0.01);
+        this.toneAt(t, midi(ld[0]), d, 'sawtooth', 0.02, 0, out, 0.01, 7);
+      }
+    }
   },
 };
 
@@ -528,7 +756,8 @@ function nextStage() {
   game.challenge = game.stage % 4 === 3;
   game.chHits = 0; game.chBonusGiven = false;
   game.state = 'intro'; game.stateT = 0;
-  if (game.challenge) { Snd.challenge(); buildChallenge(); } else buildStage();
+  if (game.challenge) { Snd.challenge(); buildChallenge(); }
+  else { if (game.stage > 1) Snd.stageStart(); buildStage(); }
   game.spawnQ.sort((a, b) => a.t - b.t);
 }
 
@@ -800,7 +1029,7 @@ function hitEnemy(e) {
   addScore(pts);
   explode(e.x, e.y, ENEMY_COLORS[e.type], e.type === 'warden' ? 34 : 24, e.type === 'warden' ? 190 : 150);
   game.shake = Math.max(game.shake, e.type === 'warden' ? 4 : 2);
-  Snd.boom();
+  Snd.boom(e.type);
 
   const c = e.captive;
   if (!c) return;
@@ -934,7 +1163,7 @@ function updateWorld(dt) {
         b.dead = true;
         explode(c.x, c.y, ['#ff3b5c', '#ffffff', '#ffd23f'], 26, 140);
         e.captive = null;
-        Snd.boom();
+        Snd.boom('crab');
         break;
       }
     }
@@ -1397,19 +1626,20 @@ function drawOverlays() {
   if (game.paused) {
     ctx.fillStyle = 'rgba(2,4,12,0.6)';
     ctx.fillRect(0, 0, W, L.H);
-    const h = L.touch ? 300 : 230;
+    const h = L.touch ? 346 : 276;
     const y = L.H * 0.5 - h / 2 - 30;
     panel(40, y, W - 80, h);
     text('일시정지', W / 2, y + 36, { size: 24, color: '#ffffff', glow: 'rgba(80,200,255,0.8)', weight: 900, spacing: 4 });
     button(W / 2 - 90, y + 70, 180, 46, '계속하기', () => { game.paused = false; }, { primary: true });
     button(W / 2 - 90, y + 128, 180, 40, Snd.muted ? '소리: 꺼짐' : '소리: 켜짐', () => Snd.toggle());
-    let qy = y + 180;
+    button(W / 2 - 90, y + 176, 180, 40, Snd.musicOn ? '배경음악: 켜짐' : '배경음악: 꺼짐', () => Snd.toggleMusic());
+    let qy = y + 228;
     if (L.touch) {
-      text('조작 감도', W / 2, y + 194, { size: 12, color: '#9fc4e8', spacing: 1, weight: 600 });
-      button(W / 2 - 100, y + 208, 44, 40, '−', () => setSens(game.sens - 0.2), { size: 22 });
-      text(game.sens.toFixed(1) + '×', W / 2, y + 229, { size: 20, color: '#ffffff', weight: 800 });
-      button(W / 2 + 56, y + 208, 44, 40, '+', () => setSens(game.sens + 0.2), { size: 22 });
-      qy = y + 256;
+      text('조작 감도', W / 2, y + 242, { size: 12, color: '#9fc4e8', spacing: 1, weight: 600 });
+      button(W / 2 - 100, y + 256, 44, 40, '−', () => setSens(game.sens - 0.2), { size: 22 });
+      text(game.sens.toFixed(1) + '×', W / 2, y + 277, { size: 20, color: '#ffffff', weight: 800 });
+      button(W / 2 + 56, y + 256, 44, 40, '+', () => setSens(game.sens + 0.2), { size: 22 });
+      qy = y + 304;
     }
     button(W / 2 - 60, qy, 120, 34, '그만하기', () => { store.set('novaswarm.hi', game.hi); toTitle(); }, { size: 13 });
   }
@@ -1474,6 +1704,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   const c = e.code;
   if (c === 'KeyM') { Snd.toggle(); return; }
+  if (c === 'KeyB') { Snd.toggleMusic(); return; }
   if (game.state === 'title') { if (c === 'Enter' || c === 'Space') startGame(); return; }
   if (game.state === 'over') { if (game.stateT > 3 && (c === 'Enter' || c === 'Space')) toTitle(); return; }
   if (c === 'KeyP' || c === 'Escape') { togglePause(); return; }
@@ -1518,7 +1749,10 @@ const endTouch = (e) => { if (e.pointerId === touch.id) { touch.active = false; 
 canvas.addEventListener('pointerup', endTouch);
 canvas.addEventListener('pointercancel', endTouch);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('visibilitychange', () => { if (document.hidden && playing()) game.paused = true; });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && playing()) game.paused = true;
+  Snd.suspend(document.hidden);
+});
 window.addEventListener('resize', layout);
 window.addEventListener('orientationchange', () => setTimeout(layout, 200));
 
@@ -1535,13 +1769,14 @@ function frame(now) {
   acc += dt;
   while (acc >= STEP) { update(STEP); acc -= STEP; }
   render();
+  Snd.music(playing() && !game.paused && !(game.state === 'intro' && game.stateT < 1.9), game.challenge ? 'bonus' : 'main');
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // test hooks
 window.__nova = {
-  game, player, keys, L,
+  game, player, keys, L, snd: Snd,
   get enemies() { return enemies; },
   step(n = 60) { for (let i = 0; i < n; i++) update(STEP); render(); },
   dive(e) { startDive(e, player.x, 1); },
