@@ -1,7 +1,7 @@
 # Nova Swarm
 
 An original arcade-style fixed shooter, built as an installable PWA (works offline).
-Plain HTML5 Canvas + JavaScript, no build step, no dependencies.
+Plain HTML5 Canvas + native ES Modules JavaScript, no build step, no dependencies.
 
 **Play:** https://at24hz.github.io/nova-swarm/
 
@@ -28,23 +28,28 @@ glow effects at the screen's native resolution.
 
 ## Sound
 
-All audio is synthesized with Web Audio. Two sound styles, switchable in the
-pause menu:
+All audio is synthesized with Web Audio with positional stereo panning and a
+synthetic arcade-hall reverb bus. Two sound styles, switchable in the pause menu:
 
-- **Retro** (default): imitates 80s arcade sound hardware: 32-step 4-bit
-  wavetables, 1-bit noise, pitch and volume stepped at 60 Hz. No background
-  music during play, short fanfares between stages. All melodies are original.
-- **Modern**: layered effects plus step-sequenced background music (a separate
-  track for bonus stages), which can be turned off on its own.
-
-On iPhone the game plays through the speaker even with the silent switch on.
+- **Modern** (default): layered spatial effects, metallic armor impacts,
+  pentatonic combo chimes, and step-sequenced background music (separate tracks
+  for normal, bonus, and boss stages), which can be turned off on its own.
+- **Retro**: imitates 80s arcade sound hardware: 32-step 4-bit wavetables,
+  1-bit LFSR noise, pitch and volume stepped at 60 Hz. No background music
+  during play, short fanfares between stages.
 
 ## Gameplay
 
 - Enemy waves fly in on curved paths and form up, then dive at you.
 - Wardens (purple) take two hits and can fire a capture beam. Shoot a warden
   carrying your captured fighter while it dives to get it back as a dual fighter.
-- Every 4th stage starting at stage 3 is a challenging stage: no enemy fire, 40 targets.
+- Every 4th stage starting at stage 3 (3, 7, 11…) is a challenging stage: no
+  enemy fire, 40 targets.
+- Every 4th stage starting at stage 4 (4, 8, 12…) is a **Boss Stage** against
+  the multi-part **NOVA DREADNOUGHT** with destructible wing turrets, phase
+  shifts, telegraphed plasma beams, and escort fighters.
+- Chain rapid kills to build a **Combo** multiplier (up to 2.0×) and collect
+  occasional powerup capsules (**Shield**, **Overcharge**, **Nova Wave**).
 - Destroy all 8 ships of an incoming wave before they settle into formation (or,
   in a challenging stage, before they fly off) for a group bonus: 1,000 points,
   rising to 1,500 / 2,000 / 3,000 every two challenging stages.
@@ -61,7 +66,7 @@ Open http://localhost:8123. The service worker needs `http://localhost` or HTTPS
 ## Files
 
 - `index.html` – page shell, install button, service worker registration
-- `game.js` – the whole game (sprites, sound synthesis, logic, rendering)
-- `sw.js` – offline cache (network first, cache fallback). Bump `VERSION` on release.
+- `src/` – native ES Modules (`main.js`, `game.js`, `boss.js`, `audio.js`, `render.js`, `sprites.js`, `paths.js`, `layout.js`, `utils.js`)
+- `sw.js` – offline cache (network first with timeout, cache fallback). Bump `VERSION` on release.
 - `manifest.webmanifest`, `icons/` – PWA metadata
 - `serve.js` – tiny static server for local testing

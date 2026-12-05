@@ -1,17 +1,29 @@
-const VERSION = 'nova-swarm-v8';
+const VERSION = 'nova-swarm-v13';
+const NETWORK_TIMEOUT_MS = 3000;
+
 const ASSETS = [
   './',
   './index.html',
-  './game.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './src/main.js',
+  './src/utils.js',
+  './src/layout.js',
+  './src/sprites.js',
+  './src/audio.js',
+  './src/paths.js',
+  './src/boss.js',
+  './src/game.js',
+  './src/render.js',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -22,22 +34,28 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+function fetchWithTimeout(request, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  return fetch(request, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+}
+
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
-  // Network first (always fresh when online), cache fallback (offline play).
-  // 'no-cache' makes the browser revalidate with the server instead of reusing
-  // its HTTP cache (GitHub Pages sends max-age=600), so updates show up at once.
+
+  // Network first with timeout (fresh when online, fast fallback on slow/offline networks)
   const fresh = e.request.mode === 'navigate'
     ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })
     : new Request(e.request, { cache: 'no-cache' });
+
   e.respondWith(
-    fetch(fresh)
+    fetchWithTimeout(fresh, NETWORK_TIMEOUT_MS)
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put(e.request, copy));
+          e.waitUntil(caches.open(VERSION).then((c) => c.put(e.request, copy)));
         }
         return res;
       })
